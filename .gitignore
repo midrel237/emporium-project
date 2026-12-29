@@ -19,6 +19,7 @@ frontend/.env.*
 backend/node_modules/
 backend/dist/
 backend/coverage/
+*.tsbuildinfo
 *.log
 
 # Frontend (Android / Gradle)
