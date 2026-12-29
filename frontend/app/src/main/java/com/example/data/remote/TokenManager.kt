@@ -1,10 +1,13 @@
 package com.example.data.remote
 
 /**
- * Holds session tokens in memory by default.
- * For production persistence, back refreshToken storage with Android Keystore / Encrypted storage.
+ * Keeps accessToken strictly in memory and persists refreshToken via a pluggable [TokenStore]
+ * (defaults to in-memory; attach [AndroidKeystoreTokenStore] at app startup for encrypted storage).
  */
-class TokenManager {
+class TokenManager(
+    @Volatile
+    private var store: TokenStore = InMemoryTokenStore()
+) {
     @Volatile
     var accessToken: String? = null
         private set
@@ -14,15 +17,24 @@ class TokenManager {
         private set
 
     val isAuthenticated: Boolean
-        get() = !accessToken.isNullOrBlank()
+        get() = !accessToken.isNullOrBlank() || !refreshToken.isNullOrBlank()
+
+    fun attachStore(tokenStore: TokenStore) {
+        store = tokenStore
+        if (refreshToken.isNullOrBlank()) {
+            refreshToken = store.loadRefreshToken()
+        }
+    }
 
     fun updateTokens(access: String, refresh: String) {
         accessToken = access
         refreshToken = refresh
+        store.saveRefreshToken(refresh)
     }
 
     fun clear() {
         accessToken = null
         refreshToken = null
+        store.clear()
     }
 }

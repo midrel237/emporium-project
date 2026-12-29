@@ -42,6 +42,9 @@ fun SettingsScreen(
     var showLegalDialogTitle by remember { mutableStateOf<String?>(null) }
     var showLegalDialogContent by remember { mutableStateOf<String?>(null) }
     var showLoginDialog by remember { mutableStateOf(false) }
+    var isRegisterMode by remember { mutableStateOf(false) }
+    var authFullName by remember { mutableStateOf("") }
+    var authAccountType by remember { mutableStateOf("BUYER") }
     var loginEmail by remember { mutableStateOf("") }
     var loginPassword by remember { mutableStateOf("") }
     var authBusy by remember { mutableStateOf(false) }
@@ -385,13 +388,13 @@ fun SettingsScreen(
         }
     }
 
-    // Backend Sign-In Modal
+    // Backend Sign-In / Register Modal
     if (showLoginDialog) {
         AlertDialog(
             onDismissRequest = { if (!authBusy) showLoginDialog = false },
             title = {
                 Text(
-                    text = "Sign in to EMPORIUM API",
+                    text = if (isRegisterMode) "Create EMPORIUM Account" else "Sign in to EMPORIUM API",
                     fontFamily = ManropeFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp
@@ -399,6 +402,39 @@ fun SettingsScreen(
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = !isRegisterMode,
+                            onClick = { isRegisterMode = false; authError = null },
+                            label = { Text("Sign In", fontSize = 11.sp) }
+                        )
+                        FilterChip(
+                            selected = isRegisterMode,
+                            onClick = { isRegisterMode = true; authError = null },
+                            label = { Text("Register", fontSize = 11.sp) }
+                        )
+                    }
+                    if (isRegisterMode) {
+                        OutlinedTextField(
+                            value = authFullName,
+                            onValueChange = { authFullName = it },
+                            label = { Text("Full Name") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = authAccountType == "BUYER",
+                                onClick = { authAccountType = "BUYER" },
+                                label = { Text("Buyer", fontSize = 11.sp) }
+                            )
+                            FilterChip(
+                                selected = authAccountType == "SELLER",
+                                onClick = { authAccountType = "SELLER" },
+                                label = { Text("Seller", fontSize = 11.sp) }
+                            )
+                        }
+                    }
                     OutlinedTextField(
                         value = loginEmail,
                         onValueChange = { loginEmail = it },
@@ -409,7 +445,7 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = loginPassword,
                         onValueChange = { loginPassword = it },
-                        label = { Text("Password") },
+                        label = { Text(if (isRegisterMode) "Password (min 8 chars)" else "Password") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
@@ -420,11 +456,15 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
+                val canSubmit = !authBusy &&
+                    loginEmail.isNotBlank() &&
+                    loginPassword.isNotBlank() &&
+                    (!isRegisterMode || (authFullName.isNotBlank() && loginPassword.length >= 8))
                 Button(
                     onClick = {
                         authBusy = true
                         authError = null
-                        viewModel.loginToBackend(loginEmail, loginPassword) { result ->
+                        val callback: (Result<com.example.data.model.UserProfile>) -> Unit = { result ->
                             authBusy = false
                             result.onSuccess {
                                 loginPassword = ""
@@ -433,11 +473,28 @@ fun SettingsScreen(
                                 authError = err.localizedMessage ?: "Authentication failed"
                             }
                         }
+                        if (isRegisterMode) {
+                            viewModel.registerOnBackend(
+                                email = loginEmail,
+                                password = loginPassword,
+                                fullName = authFullName,
+                                accountType = authAccountType,
+                                onResult = callback
+                            )
+                        } else {
+                            viewModel.loginToBackend(loginEmail, loginPassword, callback)
+                        }
                     },
-                    enabled = !authBusy && loginEmail.isNotBlank() && loginPassword.isNotBlank(),
+                    enabled = canSubmit,
                     colors = ButtonDefaults.buttonColors(containerColor = DeepDuckBlue)
                 ) {
-                    Text(if (authBusy) "Signing in..." else "Sign In")
+                    Text(
+                        when {
+                            authBusy -> "Please wait..."
+                            isRegisterMode -> "Register"
+                            else -> "Sign In"
+                        }
+                    )
                 }
             },
             dismissButton = {

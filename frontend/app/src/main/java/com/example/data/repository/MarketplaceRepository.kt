@@ -4,6 +4,7 @@ import com.example.data.model.*
 import com.example.data.remote.ApiClient
 import com.example.data.remote.ApiMappers.toDomain
 import com.example.data.remote.LoginRequest
+import com.example.data.remote.RefreshRequest
 import com.example.data.remote.RegisterRequest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,7 +23,7 @@ enum class ApiConnectionState(val label: String) {
 }
 
 class MarketplaceRepository(
-    private val apiClient: ApiClient = ApiClient()
+    private val apiClient: ApiClient = ApiClient(tokenManager = ApiClient.defaultTokenManager)
 ) {
 
     private val api get() = apiClient.service
@@ -919,7 +920,25 @@ class MarketplaceRepository(
             }
 
             _apiConnectionState.value = ApiConnectionState.CONNECTED
-            _apiStatusMessage.value = "Synced ${remoteProducts.data.size} products, ${remoteCategories.size} categories"
+            var statusNote = "Synced ${remoteProducts.data.size} products, ${remoteCategories.size} categories"
+
+            // Restore persisted session using Keystore-stored refresh token
+            val storedRefresh = apiClient.tokenManager.refreshToken
+            if (apiClient.tokenManager.accessToken.isNullOrBlank() && !storedRefresh.isNullOrBlank()) {
+                try {
+                    val refreshed = api.refresh(RefreshRequest(refreshToken = storedRefresh))
+                    apiClient.tokenManager.updateTokens(refreshed.accessToken, refreshed.refreshToken)
+                    _isAuthenticated.value = true
+                    refreshCurrentUser().getOrNull()?.let { user ->
+                        statusNote = "$statusNote • Session restored (${user.email})"
+                    }
+                } catch (_: Exception) {
+                    apiClient.tokenManager.clear()
+                    _isAuthenticated.value = false
+                }
+            }
+
+            _apiStatusMessage.value = statusNote
             Result.success(Unit)
         } catch (e: Exception) {
             _apiConnectionState.value = ApiConnectionState.OFFLINE

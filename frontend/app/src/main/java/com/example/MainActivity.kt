@@ -12,6 +12,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.remote.ApiClient
 import com.example.ui.MarketplaceViewModel
 import com.example.ui.Screen
 import com.example.ui.components.EmporiumBottomNav
@@ -22,6 +23,7 @@ import com.example.ui.theme.EmporiumTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ApiClient.initSecureStorage(applicationContext)
         enableEdgeToEdge()
         setContent {
             EmporiumTheme {

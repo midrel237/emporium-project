@@ -1,5 +1,6 @@
 package com.example.data.remote
 
+import android.content.Context
 import com.example.BuildConfig
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
@@ -136,5 +137,13 @@ class ApiClient(
             prior = prior.priorResponse
         }
         return count
+    }
+
+    companion object {
+        val defaultTokenManager: TokenManager = TokenManager()
+
+        fun initSecureStorage(context: Context) {
+            defaultTokenManager.attachStore(AndroidKeystoreTokenStore(context))
+        }
     }
 }
