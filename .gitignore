@@ -1,0 +1,36 @@
+# OS & IDE
+.DS_Store
+*.iml
+.idea/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+backend/prisma/.env
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+
+# Backend (Node.js / NestJS / Prisma)
+backend/node_modules/
+backend/dist/
+backend/coverage/
+*.log
+
+# Frontend (Android / Gradle)
+.gradle/
+frontend/.gradle/
+frontend/.kotlin/
+frontend/local.properties
+frontend/build/
+frontend/app/build/
+frontend/captures/
+frontend/.externalNativeBuild/
+frontend/.cxx/
+frontend/debug.keystore
+local.properties
+debug.keystore

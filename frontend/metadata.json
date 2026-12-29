@@ -1,0 +1,6 @@
+{
+  "name": "EMPORIUM",
+  "description": "International digital products marketplace. Create, sell, and discover software, AI tools, 3D assets, design, and more.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

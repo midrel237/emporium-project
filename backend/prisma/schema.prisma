@@ -1,0 +1,640 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// -------------------------------------------------------------
+// 1. IDENTITY & RBAC
+// -------------------------------------------------------------
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DELETED
+}
+
+model User {
+  id           String       @id @default(uuid())
+  email        String       @unique
+  passwordHash String
+  status       UserStatus   @default(ACTIVE)
+  deletedAt    DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  profile       UserProfile?
+  sellerProfile SellerProfile?
+  sessions      UserSession[]
+  userRoles     UserRole[]
+  reviews       ProductReview[]
+  orders        Order[]
+  cart          Cart?
+  auditLogs     AuditLog[]
+  notifications Notification[]
+
+  @@map("users")
+}
+
+model UserProfile {
+  id                String   @id @default(uuid())
+  userId            String   @unique
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fullName          String
+  bio               String?
+  country           String   @default("Cameroon")
+  countryFlag       String   @default("🇨🇲")
+  preferredLanguage String   @default("EN")
+  preferredCurrency String   @default("USD")
+  avatarUrl         String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@map("user_profiles")
+}
+
+model UserSession {
+  id               String   @id @default(uuid())
+  userId           String
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokenHash String   @unique
+  userAgent        String?
+  ipAddress        String?
+  isRevoked        Boolean  @default(false)
+  expiresAt        DateTime
+  createdAt        DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("user_sessions")
+}
+
+model Role {
+  id          String           @id @default(uuid())
+  name        String           @unique // VISITOR, BUYER, SELLER, PROFESSIONAL_SELLER, PREMIUM_SELLER, MODERATOR, SUPPORT_AGENT, FINANCE_MANAGER, SUPER_ADMIN
+  description String
+  permissions RolePermission[]
+  userRoles   UserRole[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String           @id @default(uuid())
+  slug        String           @unique // e.g. "products.create", "products.publish", "payouts.approve"
+  description String
+  roles       RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model UserRole {
+  userId String
+  roleId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@map("user_roles")
+}
+
+// -------------------------------------------------------------
+// 2. SELLERS & STOREFRONTS
+// -------------------------------------------------------------
+
+enum SellerTier {
+  FREE     // 15% commission
+  PRO      // 10% commission
+  PREMIUM  // 7% commission
+}
+
+model SellerProfile {
+  id              String               @id @default(uuid())
+  userId          String               @unique
+  user            User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tier            SellerTier           @default(FREE)
+  commissionRate  Decimal              @default(0.1500) @db.Decimal(5, 4)
+  isKycVerified   Boolean              @default(false)
+  totalSalesCount Int                  @default(0)
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  storefront      Storefront?
+  verifications   SellerVerification[]
+  products        Product[]
+  balance         SellerBalance?
+  withdrawals     WithdrawalRequest[]
+
+  @@map("seller_profiles")
+}
+
+enum VerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model SellerVerification {
+  id              String             @id @default(uuid())
+  sellerProfileId String
+  sellerProfile   SellerProfile      @relation(fields: [sellerProfileId], references: [id], onDelete: Cascade)
+  documentType    String             // PASSPORT, NATIONAL_ID, BUSINESS_LICENSE
+  documentUrl     String
+  status          VerificationStatus @default(PENDING)
+  verifiedAt      DateTime?
+  createdAt       DateTime           @default(now())
+
+  @@index([sellerProfileId])
+  @@map("seller_verifications")
+}
+
+model Storefront {
+  id              String              @id @default(uuid())
+  sellerProfileId String              @unique
+  sellerProfile   SellerProfile       @relation(fields: [sellerProfileId], references: [id], onDelete: Cascade)
+  storeName       String
+  slug            String              @unique
+  headline        String
+  bio             String
+  country         String
+  countryFlag     String
+  rating          Decimal             @default(5.00) @db.Decimal(3, 2)
+  badge           String              @default("VERIFIED SELLER")
+  announcement    String?
+  isPublished     Boolean             @default(true)
+  deletedAt       DateTime?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  settings        StorefrontSettings?
+
+  @@map("storefronts")
+}
+
+model StorefrontSettings {
+  id                  String     @id @default(uuid())
+  storefrontId        String     @unique
+  storefront          Storefront @relation(fields: [storefrontId], references: [id], onDelete: Cascade)
+  supportEmail        String?
+  primaryColor        String     @default("#123B43")
+  allowDirectMessages Boolean    @default(true)
+
+  @@map("storefront_settings")
+}
+
+// -------------------------------------------------------------
+// 3. CATALOG & LICENSES
+// -------------------------------------------------------------
+
+model Category {
+  id            String        @id @default(uuid())
+  name          String
+  slug          String        @unique
+  description   String
+  iconName      String
+  displayOrder  Int           @default(0)
+  subcategories Subcategory[]
+  products      Product[]
+
+  @@map("categories")
+}
+
+model Subcategory {
+  id          String    @id @default(uuid())
+  categoryId  String
+  category    Category  @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  name        String
+  slug        String    @unique
+  products    Product[]
+
+  @@map("subcategories")
+}
+
+enum ProductStatus {
+  DRAFT
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+  SUSPENDED
+  ARCHIVED
+}
+
+model Product {
+  id               String           @id @default(uuid())
+  sellerProfileId  String
+  sellerProfile    SellerProfile    @relation(fields: [sellerProfileId], references: [id], onDelete: Cascade)
+  categoryId       String
+  category         Category         @relation(fields: [categoryId], references: [id])
+  subcategoryId    String
+  subcategory      Subcategory      @relation(fields: [subcategoryId], references: [id])
+  title            String
+  slug             String           @unique
+  shortDescription String
+  fullDescription  String
+  basePrice        Decimal          @db.Decimal(18, 4)
+  discountPrice    Decimal?         @db.Decimal(18, 4)
+  currency         String           @default("USD")
+  status           ProductStatus    @default(PENDING_REVIEW)
+  version          String           @default("v1.0.0")
+  fileFormat       String           // ZIP, BLEND, PDF, RVT, MP3, etc.
+  fileSizeFormatted String          @default("25.0 MB")
+  rating           Decimal          @default(5.00) @db.Decimal(3, 2)
+  reviewCount      Int              @default(0)
+  salesCount       Int              @default(0)
+  isFeatured       Boolean          @default(false)
+  isTrending       Boolean          @default(false)
+  isSpecialOffer   Boolean          @default(false)
+  changelog        String?
+  deletedAt        DateTime?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  licenses         ProductLicense[]
+  versions         ProductVersion[]
+  assets           ProductAsset[]
+  images           ProductImage[]
+  tags             ProductTag[]
+  reviews          ProductReview[]
+  cartItems        CartItem[]
+  orderItems       OrderItem[]
+
+  @@index([categoryId])
+  @@index([sellerProfileId])
+  @@index([status])
+  @@map("products")
+}
+
+model ProductVersion {
+  id            String   @id @default(uuid())
+  productId     String
+  product       Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  versionNumber String
+  changelog     String
+  assetUrl      String
+  createdAt     DateTime @default(now())
+
+  @@index([productId])
+  @@map("product_versions")
+}
+
+enum AssetType {
+  MAIN_FILE
+  DOCUMENTATION
+  PREVIEW
+}
+
+model ProductAsset {
+  id            String    @id @default(uuid())
+  productId     String
+  product       Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  assetType     AssetType @default(MAIN_FILE)
+  fileUrl       String
+  fileSizeBytes BigInt
+  mimeType      String
+  createdAt     DateTime  @default(now())
+
+  @@index([productId])
+  @@map("product_assets")
+}
+
+model ProductImage {
+  id           String   @id @default(uuid())
+  productId    String
+  product      Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  imageUrl     String
+  isPrimary    Boolean  @default(false)
+  displayOrder Int      @default(0)
+
+  @@index([productId])
+  @@map("product_images")
+}
+
+model ProductTag {
+  id        String  @id @default(uuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  tag       String
+
+  @@unique([productId, tag])
+  @@index([productId])
+  @@index([tag])
+  @@map("product_tags")
+}
+
+enum LicenseTier {
+  PERSONAL
+  COMMERCIAL
+  EXTENDED_COMMERCIAL
+  ENTERPRISE
+}
+
+model ProductLicense {
+  id                   String      @id @default(uuid())
+  productId            String
+  product              Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  licenseType          LicenseTier @default(PERSONAL)
+  price                Decimal     @db.Decimal(18, 4)
+  maxSeats             String      @default("1 User")
+  commercialAllowed    Boolean     @default(false)
+  redistributionAllowed Boolean    @default(false)
+
+  @@unique([productId, licenseType])
+  @@index([productId])
+  @@map("product_licenses")
+}
+
+model ProductReview {
+  id                 String   @id @default(uuid())
+  productId          String
+  product            Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  userId             String
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rating             Int      @default(5)
+  comment            String
+  isVerifiedPurchase Boolean  @default(true)
+  helpfulCount       Int      @default(0)
+  createdAt          DateTime @default(now())
+
+  @@unique([productId, userId])
+  @@index([productId])
+  @@index([userId])
+  @@map("product_reviews")
+}
+
+// -------------------------------------------------------------
+// 4. COMMERCE, CARTS & ORDERS
+// -------------------------------------------------------------
+
+model Cart {
+  id        String     @id @default(uuid())
+  userId    String     @unique
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  items     CartItem[]
+
+  @@map("carts")
+}
+
+model CartItem {
+  id          String      @id @default(uuid())
+  cartId      String
+  cart        Cart        @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  licenseType LicenseTier @default(PERSONAL)
+  quantity    Int         @default(1)
+
+  @@index([cartId])
+  @@map("cart_items")
+}
+
+enum DiscountType {
+  PERCENTAGE
+  FIXED
+}
+
+model Coupon {
+  id            String       @id @default(uuid())
+  code          String       @unique
+  discountType  DiscountType @default(PERCENTAGE)
+  discountValue Decimal      @db.Decimal(18, 4)
+  minSpend      Decimal?     @db.Decimal(18, 4)
+  maxUses       Int?
+  usedCount     Int          @default(0)
+  isActive      Boolean      @default(true)
+  expiresAt     DateTime?
+  createdAt     DateTime     @default(now())
+
+  @@map("coupons")
+}
+
+enum OrderStatus {
+  CREATED
+  PENDING
+  AUTHORIZED
+  SUCCEEDED
+  FAILED
+  CANCELLED
+  REFUNDED
+}
+
+model Order {
+  id               String           @id @default(uuid())
+  orderNumber      String           @unique // e.g. ORD-2026-9482
+  buyerId          String
+  buyer            User             @relation(fields: [buyerId], references: [id])
+  subtotal         Decimal          @db.Decimal(18, 4)
+  discount         Decimal          @default(0.0000) @db.Decimal(18, 4)
+  tax              Decimal          @default(0.0000) @db.Decimal(18, 4)
+  total            Decimal          @db.Decimal(18, 4)
+  currency         String           @default("USD")
+  status           OrderStatus      @default(CREATED)
+  paymentProvider  String           // MTN_MOMO, ORANGE_MONEY, WAVE, CARD, STRIPE, PAYPAL
+  paymentReference String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  items            OrderItem[]
+  paymentAttempts  PaymentAttempt[]
+
+  @@index([buyerId])
+  @@index([orderNumber])
+  @@map("orders")
+}
+
+model OrderItem {
+  id          String      @id @default(uuid())
+  orderId     String
+  order       Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product     @relation(fields: [productId], references: [id])
+  licenseType LicenseTier @default(PERSONAL)
+  unitPrice   Decimal     @db.Decimal(18, 4)
+  quantity    Int         @default(1)
+  subtotal    Decimal     @db.Decimal(18, 4)
+  platformCut Decimal     @db.Decimal(18, 4)
+  sellerCut   Decimal     @db.Decimal(18, 4)
+
+  @@index([orderId])
+  @@map("order_items")
+}
+
+model PaymentAttempt {
+  id             String      @id @default(uuid())
+  orderId        String
+  order          Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  provider       String
+  transactionRef String?
+  amount         Decimal     @db.Decimal(18, 4)
+  currency       String
+  status         OrderStatus @default(PENDING)
+  rawResponse    String?
+  createdAt      DateTime    @default(now())
+
+  @@index([orderId])
+  @@map("payment_attempts")
+}
+
+// -------------------------------------------------------------
+// 5. FINANCIAL FOUNDATION & DOUBLE-ENTRY LEDGER
+// -------------------------------------------------------------
+
+model Currency {
+  id                         String   @id @default(uuid())
+  code                       String   @unique // USD, EUR, XAF, XOF, GBP, CAD
+  symbol                     String
+  name                       String
+  exchangeRateToUsd          Decimal  @db.Decimal(18, 6)
+  isAfricanMobileMoneySupported Boolean @default(false)
+  updatedAt                  DateTime @updatedAt
+
+  @@map("currencies")
+}
+
+enum FinancialAccountType {
+  CUSTOMER_CLEARING
+  PLATFORM_REVENUE
+  SELLER_PAYABLE
+  WITHDRAWAL_CLEARING
+  PROVIDER_FEES
+}
+
+model FinancialAccount {
+  id          String               @id @default(uuid())
+  accountType FinancialAccountType @unique
+  balance     Decimal              @default(0.0000) @db.Decimal(18, 4)
+  currency    String               @default("USD")
+  updatedAt   DateTime             @updatedAt
+
+  debitEntries  FinancialLedgerEntry[] @relation("DebitAccount")
+  creditEntries FinancialLedgerEntry[] @relation("CreditAccount")
+
+  @@map("financial_accounts")
+}
+
+model FinancialLedgerEntry {
+  id                    String           @id @default(uuid())
+  transactionRef        String
+  debitAccountId        String
+  debitAccount          FinancialAccount @relation("DebitAccount", fields: [debitAccountId], references: [id])
+  creditAccountId       String
+  creditAccount         FinancialAccount @relation("CreditAccount", fields: [creditAccountId], references: [id])
+  amount                Decimal          @db.Decimal(18, 4)
+  currency              String           @default("USD")
+  commissionRateApplied Decimal          @db.Decimal(5, 4)
+  platformCut           Decimal          @db.Decimal(18, 4)
+  sellerCut             Decimal          @db.Decimal(18, 4)
+  immutableHash         String           @unique // SHA256 cryptographic transaction integrity
+  description           String
+  createdAt             DateTime         @default(now())
+
+  @@index([transactionRef])
+  @@map("financial_ledger_entries")
+}
+
+model SellerBalance {
+  id               String        @id @default(uuid())
+  sellerProfileId  String        @unique
+  sellerProfile    SellerProfile @relation(fields: [sellerProfileId], references: [id], onDelete: Cascade)
+  availableBalance Decimal       @default(0.0000) @db.Decimal(18, 4)
+  pendingBalance   Decimal       @default(0.0000) @db.Decimal(18, 4)
+  withdrawnBalance Decimal       @default(0.0000) @db.Decimal(18, 4)
+  currency         String        @default("USD")
+  updatedAt        DateTime      @updatedAt
+
+  @@map("seller_balances")
+}
+
+enum WithdrawalStatus {
+  REQUESTED
+  UNDER_REVIEW
+  APPROVED
+  PROCESSING
+  PAID
+  REJECTED
+}
+
+model WithdrawalRequest {
+  id                 String           @id @default(uuid())
+  sellerProfileId    String
+  sellerProfile      SellerProfile    @relation(fields: [sellerProfileId], references: [id], onDelete: Cascade)
+  amount             Decimal          @db.Decimal(18, 4)
+  currency           String           @default("USD")
+  payoutMethod       String           // MTN_MOMO, ORANGE_MONEY, WAVE, BANK_WIRE, PAYPAL
+  destinationDetails String           // e.g. Phone number or IBAN
+  status             WithdrawalStatus @default(REQUESTED)
+  transactionRef     String?
+  requestedAt        DateTime         @default(now())
+  processedAt        DateTime?
+
+  @@index([sellerProfileId])
+  @@map("withdrawal_requests")
+}
+
+// -------------------------------------------------------------
+// 6. PLATFORM, NOTIFICATIONS & AUDIT
+// -------------------------------------------------------------
+
+enum NotificationType {
+  ORDER_SUCCESS
+  DIGITAL_DELIVERY_READY
+  SELLER_EARNINGS_CREDITED
+  WITHDRAWAL_UPDATE
+  PRODUCT_MODERATED
+  SECURITY_ALERT
+}
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  message   String
+  type      NotificationType
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  @@index([userId])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action     String   // e.g. "PRODUCT_PUBLISHED", "PAYOUT_APPROVED", "ROLE_UPDATED"
+  entityType String   // "PRODUCT", "WITHDRAWAL", "USER"
+  entityId   String?
+  details    String?  // JSON details
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  @@index([action])
+  @@index([entityType])
+  @@map("audit_logs")
+}
+
+model SystemSetting {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  value       String
+  description String?
+  updatedAt   DateTime @updatedAt
+
+  @@map("system_settings")
+}
